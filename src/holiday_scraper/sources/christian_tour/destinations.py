@@ -66,7 +66,10 @@ def parse_destination_config(
 ) -> DestinationConfig:
     soup = BeautifulSoup(html, "lxml")
 
-    elements = soup.select('[data-component="packages-results"][data-props]')
+    elements = soup.select(
+        '[data-component="packages-results"][data-props], '
+        '[data-react-island="packages-results"][data-props]'
+    )
 
     matches = []
 

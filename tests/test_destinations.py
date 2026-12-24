@@ -101,3 +101,28 @@ def test_destination_config(destination_type):
 def test_missing_destination_config():
     with pytest.raises(ValueError):
         parse_destination_config("<html></html>", expected_id="3714")
+
+
+def test_parse_react_island_destination_config():
+    html = """
+    <div
+        data-react-island="packages-results"
+        data-props="{
+            &quot;mode&quot;: &quot;popular&quot;,
+            &quot;criteria&quot;: {
+                &quot;destinationId&quot;: 3714,
+                &quot;destinationType&quot;: &quot;region&quot;,
+                &quot;listName&quot;: &quot;Packages popular hotels&quot;
+            },
+            &quot;destinationName&quot;: &quot;Antalya&quot;
+        }"
+    ></div>
+    """
+
+    config = parse_destination_config(html, expected_id="3714")
+
+    assert config.destination_id == "3714"
+    assert config.destination_type == "region"
+    assert config.destination_name == "Antalya"
+    assert config.mode == "popular"
+    assert config.list_name == "Packages popular hotels"
