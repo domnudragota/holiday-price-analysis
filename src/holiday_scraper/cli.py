@@ -1,0 +1,166 @@
+"""toti avem cli pentru scrapper :D"""
+
+import argparse
+import csv
+from pathlib import Path
+
+from holiday_scraper.http import HttpClient
+from holiday_scraper.models import Destination
+from holiday_scraper.pipeline import (
+    run_collection,
+    run_discovery,
+    run_offline,
+)
+from holiday_scraper.sources import christian_tour
+
+SOURCES = {
+    "christian-tour": christian_tour,
+}
+
+DEFAULT_OUTPUT = Path("data/processed")
+
+
+def add_common_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--source",
+        choices=list(SOURCES),
+        required=True,
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=DEFAULT_OUTPUT,
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="holiday-scraper",
+        description="Holiday package data collection",
+    )
+
+    commands = parser.add_subparsers(
+        dest="command",
+        required=True,
+    )
+
+    # Offline processing
+    offline = commands.add_parser(
+        "offline",
+        help="Process locally saved responses",
+    )
+
+    add_common_arguments(offline)
+    offline.add_argument("--offers", type=Path, nargs="+", required=True)
+    offline.add_argument("--hotels", type=Path, nargs="*", default=[])
+
+    # Destination discovery
+    discover = commands.add_parser(
+        "discover",
+        help="Discover destinations from saved HTML",
+    )
+
+    add_common_arguments(discover)
+    discover.add_argument("--html", type=Path, required=True)
+
+    # Package collection
+    collect = commands.add_parser(
+        "collect",
+        help="Collect holiday packages from cached responses",
+    )
+
+    add_common_arguments(collect)
+
+    collect.add_argument(
+        "--catalog",
+        type=Path,
+        default=DEFAULT_OUTPUT / "destinations.csv",
+    )
+
+    collect.add_argument("--country")
+    collect.add_argument("--destination")
+    collect.add_argument("--max-destinations", type=int, default=1)
+    collect.add_argument("--max-pages", type=int, default=1)
+    collect.add_argument("--max-offers", type=int, default=50)
+    collect.add_argument("--enrich", action="store_true")
+
+    collect.add_argument(
+        "--cache-dir",
+        type=Path,
+        default=Path("data/raw/cache"),
+    )
+
+    return parser
+
+
+def execute_collection(
+    args: argparse.Namespace,
+    parser: argparse.ArgumentParser,
+) -> None:
+    if (
+        min(
+            args.max_destinations,
+            args.max_pages,
+            args.max_offers,
+        )
+        < 1
+    ):
+        parser.error("Collection limits must be positive")
+
+    with args.catalog.open(encoding="utf-8", newline="") as file:
+        destinations = [Destination(**row) for row in csv.DictReader(file)]
+
+    destinations = [
+        destination
+        for destination in destinations
+        if destination.agency == args.source
+        and (args.country is None or destination.country_slug == args.country)
+        and (
+            args.destination is None
+            or destination.source_destination_id == args.destination
+        )
+    ]
+
+    destinations = destinations[: args.max_destinations]
+
+    client = HttpClient(
+        cache_dir=args.cache_dir,
+        offline=True,
+    )
+
+    try:
+        run_collection(
+            source=SOURCES[args.source],
+            client=client,
+            destinations=destinations,
+            output_dir=args.output_dir,
+            max_pages=args.max_pages,
+            max_offers=args.max_offers,
+            enrich=args.enrich,
+        )
+    finally:
+        client.close()
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    source = SOURCES[args.source]
+
+    if args.command == "offline":
+        run_offline(
+            source=source,
+            offer_files=args.offers,
+            hotel_files=args.hotels,
+            output_dir=args.output_dir,
+        )
+
+    elif args.command == "discover":
+        run_discovery(
+            source=source,
+            html_file=args.html,
+            output_dir=args.output_dir,
+        )
+
+    elif args.command == "collect":
+        execute_collection(args, parser)
