@@ -1,6 +1,7 @@
 import hashlib
 import json
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -33,6 +34,7 @@ class HttpClient:
         self.max_requests = max_requests
         self.request_count = 0
         self.cache_hits = 0
+        self.access_log = []
 
         self.cache_dir.mkdir(parents=True, exist_ok=True)
 
@@ -65,10 +67,28 @@ class HttpClient:
         cache_key = hashlib.sha256(full_url.encode("utf-8")).hexdigest()
 
         cache_path = self.cache_dir / cache_key
+        metadata_path = self.cache_dir / ".metadata" / f"{cache_key}.json"
 
         if cache_path.exists():
+            content = cache_path.read_bytes()
             self.cache_hits += 1
-            return cache_path.read_bytes()
+
+            metadata = (
+                json.loads(metadata_path.read_text(encoding="utf-8"))
+                if metadata_path.exists()
+                else {}
+            )
+
+            self.access_log.append(
+                {
+                    "url": full_url,
+                    "cache_key": cache_key,
+                    "fetched_at": metadata.get("fetched_at"),
+                    "from_cache": True,
+                }
+            )
+
+            return content
 
         if self.offline:
             raise FileNotFoundError(f"Resource not cached: {full_url}")
@@ -101,7 +121,26 @@ class HttpClient:
                 response=response,
             )
 
+        metadata = {
+            "url": full_url,
+            "cache_key": cache_key,
+            "fetched_at": datetime.now(UTC).isoformat(),
+        }
+
         cache_path.write_bytes(response.content)
+
+        metadata_path.parent.mkdir(parents=True, exist_ok=True)
+        metadata_path.write_text(
+            json.dumps(metadata, indent=2),
+            encoding="utf-8",
+        )
+
+        self.access_log.append(
+            {
+                **metadata,
+                "from_cache": False,
+            }
+        )
 
         return response.content
 

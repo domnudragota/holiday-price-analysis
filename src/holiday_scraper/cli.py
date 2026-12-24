@@ -2,7 +2,9 @@
 
 import argparse
 import csv
+import json
 import math
+from datetime import UTC, datetime
 from pathlib import Path
 
 from holiday_scraper.http import HttpClient
@@ -197,6 +199,31 @@ def execute_collection(
             max_offers=args.max_offers,
             enrich=args.enrich,
         )
+
+        manifest = {
+            "source": args.source,
+            "generated_at": datetime.now(UTC).isoformat(),
+            "live": args.live,
+            "destination_ids": [
+                destination.source_destination_id for destination in destinations
+            ],
+            "max_pages": args.max_pages,
+            "max_offers": args.max_offers,
+            "max_requests": args.max_requests,
+            "delay": args.delay,
+            "enrich": args.enrich,
+            "network_requests": client.request_count,
+            "cache_hits": client.cache_hits,
+            "responses": client.access_log,
+        }
+
+        manifest_path = args.output_dir / "collection_manifest.json"
+
+        manifest_path.write_text(
+            json.dumps(manifest, indent=2),
+            encoding="utf-8",
+        )
+
     finally:
         client.close()
 

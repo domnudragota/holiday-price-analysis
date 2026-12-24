@@ -202,6 +202,18 @@ data/
 | offers.csv | Advertised holiday offers |
 | hotels.csv | Hotel details and facilities |
 | dataset.csv | Combined offer and hotel records |
+| collection_manifest.json | Collection parameters and response provenance |
+
+The collection manifest records the configuration used during
+a collection run, including destination IDs, request budgets,
+cache hits, and response provenance.
+
+Newly fetched responses include a UTC snapshot timestamp.
+Previously cached responses without timestamp metadata are
+represented with an unknown collection timestamp.
+
+Dataset generation timestamps are recorded separately from
+the original response collection timestamps.
 
 Offers and hotels are associated using the agency identifier
 and source hotel ID.
@@ -296,7 +308,6 @@ in the normalized dataset.
 
 ## Future improvements
 
-- Record collection timestamps and snapshot provenance.
 - Evaluate dataset diversity and sampling strategies.
 - Add support for additional travel agencies.
 - Investigate multilingual agency websites.

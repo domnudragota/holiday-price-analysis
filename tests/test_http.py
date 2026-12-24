@@ -170,3 +170,38 @@ def test_failed_request_consumes_budget(client, monkeypatch):
 def test_invalid_request_budget(tmp_path):
     with pytest.raises(ValueError, match="Request budget"):
         HttpClient(cache_dir=tmp_path, max_requests=0)
+
+
+def test_snapshot_provenance(client, monkeypatch):
+    request = Mock(return_value=make_response())
+    monkeypatch.setattr(client.session, "get", request)
+
+    client.get(URL)
+    client.get(URL)
+
+    first, second = client.access_log
+
+    assert first["fetched_at"] is not None
+    assert first["fetched_at"] == second["fetched_at"]
+    assert first["from_cache"] is False
+    assert second["from_cache"] is True
+
+    request.assert_called_once()
+
+
+def test_legacy_cache_provenance(client, monkeypatch):
+    request = Mock(return_value=make_response())
+    monkeypatch.setattr(client.session, "get", request)
+
+    client.get(URL)
+
+    for path in (client.cache_dir / ".metadata").iterdir():
+        path.unlink()
+
+    client.offline = True
+    client.get(URL)
+
+    assert client.access_log[-1]["fetched_at"] is None
+    assert client.access_log[-1]["from_cache"] is True
+
+    request.assert_called_once()
