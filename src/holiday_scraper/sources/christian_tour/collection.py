@@ -46,9 +46,6 @@ def collect_offers(
     if max_pages < 1 or max_offers < 1:
         raise ValueError("Collection limits must be positive")
 
-    if not client.offline:
-        raise PermissionError("Live Christian Tour API collection is not enabled")
-
     offers = []
 
     for page in range(1, max_pages + 1):
@@ -125,8 +122,6 @@ def collect_hotel_details(
     client: HttpClient,
     offer: HolidayOffer,
 ) -> HotelDetails:
-    if not client.offline:
-        raise PermissionError("Live Christian Tour API collection is not enabled")
 
     endpoint, params = build_hotel_request(offer)
 

@@ -67,10 +67,16 @@ def build_parser() -> argparse.ArgumentParser:
     # Package collection
     collect = commands.add_parser(
         "collect",
-        help="Collect holiday packages from cached responses",
+        help="Collect holiday packages from cache or bounded live pilot",
     )
 
     add_common_arguments(collect)
+
+    collect.add_argument(
+        "--live",
+        action="store_true",
+        help="Enable bounded live pilot collection",
+    )
 
     collect.add_argument(
         "--catalog",
@@ -125,6 +131,27 @@ def execute_collection(
     if not math.isfinite(args.delay) or args.delay < 0:
         parser.error("Delay must be finite and non-negative")
 
+    # Restrict live collection to a bounded pilot.
+    if args.live:
+        if (
+            not args.destination
+            or len(set(args.destination)) != 1
+            or max_destinations != 1
+        ):
+            parser.error("Live pilot requires exactly one destination")
+
+        if args.max_pages != 1:
+            parser.error("Live pilot allows exactly one page")
+
+        if args.max_offers > 3:
+            parser.error("Live pilot allows at most 3 offers")
+
+        if args.max_requests > 5:
+            parser.error("Live pilot allows at most 5 requests")
+
+        if args.delay < 2:
+            parser.error("Live pilot requires a delay of at least 2 seconds")
+
     with args.catalog.open(encoding="utf-8", newline="") as file:
         destinations = [Destination(**row) for row in csv.DictReader(file)]
 
@@ -154,9 +181,10 @@ def execute_collection(
 
     client = HttpClient(
         cache_dir=args.cache_dir,
-        offline=True,
+        offline=not args.live,
         delay=args.delay,
         max_requests=args.max_requests,
+        allowed_origins=({"https://christiantour.ro"} if args.live else None),
     )
 
     try:

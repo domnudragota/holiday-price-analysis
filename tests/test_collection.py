@@ -135,8 +135,9 @@ def test_hotel_id_mismatch(client, offer):
         collect_hotel_details(client, offer)
 
 
-def test_live_collection_disabled(client, config, offer):
+def test_collection_permission_error(client, config, offer):
     client.offline = False
+    client.get_json.side_effect = PermissionError("Source not enabled")
 
     with pytest.raises(PermissionError):
         collect_offers(client, config)
@@ -144,4 +145,4 @@ def test_live_collection_disabled(client, config, offer):
     with pytest.raises(PermissionError):
         collect_hotel_details(client, offer)
 
-    client.get_json.assert_not_called()
+    assert client.get_json.call_count == 2
