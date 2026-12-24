@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import math
 from pathlib import Path
 
 from holiday_scraper.http import HttpClient
@@ -78,10 +79,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     collect.add_argument("--country")
-    collect.add_argument("--destination")
-    collect.add_argument("--max-destinations", type=int, default=1)
+
+    collect.add_argument(
+        "--destination",
+        action="append",
+        help="Destination ID; can be specified multiple times",
+    )
+
+    collect.add_argument("--max-destinations", type=int)
     collect.add_argument("--max-pages", type=int, default=1)
     collect.add_argument("--max-offers", type=int, default=50)
+    collect.add_argument("--max-requests", type=int, default=12)
+    collect.add_argument("--delay", type=float, default=1.0)
     collect.add_argument("--enrich", action="store_true")
 
     collect.add_argument(
@@ -97,15 +106,24 @@ def execute_collection(
     args: argparse.Namespace,
     parser: argparse.ArgumentParser,
 ) -> None:
+    max_destinations = args.max_destinations
+
+    if max_destinations is None:
+        max_destinations = len(set(args.destination)) if args.destination else 1
+
     if (
         min(
-            args.max_destinations,
+            max_destinations,
             args.max_pages,
             args.max_offers,
+            args.max_requests,
         )
         < 1
     ):
         parser.error("Collection limits must be positive")
+
+    if not math.isfinite(args.delay) or args.delay < 0:
+        parser.error("Delay must be finite and non-negative")
 
     with args.catalog.open(encoding="utf-8", newline="") as file:
         destinations = [Destination(**row) for row in csv.DictReader(file)]
@@ -117,15 +135,28 @@ def execute_collection(
         and (args.country is None or destination.country_slug == args.country)
         and (
             args.destination is None
-            or destination.source_destination_id == args.destination
+            or destination.source_destination_id in args.destination
         )
     ]
 
-    destinations = destinations[: args.max_destinations]
+    if args.destination:
+        found_ids = {destination.source_destination_id for destination in destinations}
+
+        missing_ids = set(args.destination) - found_ids
+
+        if missing_ids:
+            parser.error(f"Destinations not found: {', '.join(sorted(missing_ids))}")
+
+    destinations = destinations[:max_destinations]
+
+    if not destinations:
+        parser.error("No destinations selected")
 
     client = HttpClient(
         cache_dir=args.cache_dir,
         offline=True,
+        delay=args.delay,
+        max_requests=args.max_requests,
     )
 
     try:
@@ -140,6 +171,11 @@ def execute_collection(
         )
     finally:
         client.close()
+
+        print("\nHTTP statistics:")
+        print(f"Network requests: {client.request_count}")
+        print(f"Cache hits: {client.cache_hits}")
+        print(f"Request budget: {client.max_requests}")
 
 
 def main(argv: list[str] | None = None) -> None:

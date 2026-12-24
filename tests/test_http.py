@@ -3,7 +3,7 @@ from unittest.mock import Mock
 import pytest
 import requests
 
-from holiday_scraper.http import HttpClient
+from holiday_scraper.http import HttpClient, RequestBudgetExceeded
 
 URL = "https://example.com/data"
 
@@ -115,3 +115,58 @@ def test_request_delay(client, monkeypatch):
     client._wait()
 
     sleep.assert_called_once_with(0.75)
+
+
+def test_request_budget(client, monkeypatch):
+    client.max_requests = 2
+
+    request = Mock(return_value=make_response())
+    monkeypatch.setattr(client.session, "get", request)
+
+    client.get(URL, params={"page": 1})
+    client.get(URL, params={"page": 2})
+
+    with pytest.raises(RequestBudgetExceeded):
+        client.get(URL, params={"page": 3})
+
+    assert client.request_count == 2
+    assert request.call_count == 2
+
+
+def test_cache_hit_after_budget_exhaustion(client, monkeypatch):
+    client.max_requests = 1
+
+    request = Mock(return_value=make_response())
+    monkeypatch.setattr(client.session, "get", request)
+
+    first = client.get(URL)
+    second = client.get(URL)
+
+    assert first == second
+    assert client.request_count == 1
+    assert client.cache_hits == 1
+
+    request.assert_called_once()
+
+
+def test_failed_request_consumes_budget(client, monkeypatch):
+    client.max_requests = 1
+
+    request = Mock(return_value=make_response(status=429))
+    monkeypatch.setattr(client.session, "get", request)
+
+    with pytest.raises(requests.HTTPError):
+        client.get(URL)
+
+    with pytest.raises(RequestBudgetExceeded):
+        client.get(URL)
+
+    assert client.request_count == 1
+    assert client.cache_hits == 0
+
+    request.assert_called_once()
+
+
+def test_invalid_request_budget(tmp_path):
+    with pytest.raises(ValueError, match="Request budget"):
+        HttpClient(cache_dir=tmp_path, max_requests=0)

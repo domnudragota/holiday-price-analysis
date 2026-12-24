@@ -7,6 +7,10 @@ from urllib.parse import urlsplit
 import requests
 
 
+class RequestBudgetExceeded(RuntimeError):
+    pass
+
+
 class HttpClient:
     def __init__(
         self,
@@ -14,13 +18,21 @@ class HttpClient:
         timeout: float = 30,
         delay: float = 1.0,
         offline: bool = True,
+        max_requests: int = 12,
         allowed_origins: set[str] | None = None,
     ):
+        if max_requests < 1:
+            raise ValueError("Request budget must be positive")
+
         self.cache_dir = cache_dir
         self.timeout = timeout
         self.delay = delay
         self.offline = offline
         self.allowed_origins = allowed_origins or set()
+
+        self.max_requests = max_requests
+        self.request_count = 0
+        self.cache_hits = 0
 
         self.cache_dir.mkdir(parents=True, exist_ok=True)
 
@@ -55,6 +67,7 @@ class HttpClient:
         cache_path = self.cache_dir / cache_key
 
         if cache_path.exists():
+            self.cache_hits += 1
             return cache_path.read_bytes()
 
         if self.offline:
@@ -66,7 +79,13 @@ class HttpClient:
         if origin not in self.allowed_origins:
             raise PermissionError(f"Source not enabled: {origin}")
 
+        if self.request_count >= self.max_requests:
+            raise RequestBudgetExceeded(
+                f"Request budget exhausted: {self.max_requests}"
+            )
+
         self._wait()
+        self.request_count += 1
 
         response = self.session.get(
             full_url,
