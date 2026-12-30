@@ -19,9 +19,9 @@ class DestinationConfig:
     destination_name: str | None
     mode: str
     list_name: str
+    initial_payload: dict | None = None
 
 
-# asta indexeaza o destinatie de pe site, gen "Antalya"
 def parse_destinations(html: str) -> list[Destination]:
     soup = BeautifulSoup(html, "lxml")
     destinations = {}
@@ -60,12 +60,73 @@ def parse_destinations(html: str) -> list[Destination]:
     )
 
 
+def build_destination_config(
+    props: dict,
+    expected_id: str,
+    initial_payload: dict | None = None,
+) -> DestinationConfig | None:
+    criteria = props.get("criteria") or {}
+
+    if str(criteria.get("destinationId")) != expected_id:
+        return None
+
+    return DestinationConfig(
+        destination_id=str(criteria["destinationId"]),
+        destination_type=criteria["destinationType"],
+        destination_name=props.get("destinationName"),
+        mode=props["mode"],
+        list_name=criteria["listName"],
+        initial_payload=initial_payload,
+    )
+
+
 def parse_destination_config(
     html: str,
     expected_id: str,
 ) -> DestinationConfig:
     soup = BeautifulSoup(html, "lxml")
 
+    # New format: Inertia page with embedded offer results.
+    embedded_matches = []
+
+    for script in soup.select('script[type="application/json"][data-page]'):
+        payload = json.loads(script.get_text())
+
+        if payload.get("component") != "Packages/StaticListing":
+            continue
+
+        path = urlsplit(payload.get("url", "")).path
+        match = DESTINATION_PATTERN.fullmatch(path)
+
+        if not match or match.group(3) != expected_id:
+            continue
+
+        results = payload.get("props", {}).get("results") or {}
+        initial = results.get("initial") or {}
+        envelope = initial.get("envelope")
+
+        if not isinstance(envelope, dict):
+            continue
+
+        if not isinstance(envelope.get("data"), list):
+            raise ValueError("Invalid embedded offer envelope")
+
+        config = build_destination_config(
+            results,
+            expected_id,
+            initial_payload=envelope,
+        )
+
+        if config is not None:
+            embedded_matches.append(config)
+
+    if embedded_matches:
+        if len(embedded_matches) != 1:
+            raise ValueError("Multiple embedded destination configurations")
+
+        return embedded_matches[0]
+
+    # Existing format: component configuration for API collection.
     elements = soup.select(
         '[data-component="packages-results"][data-props], '
         '[data-react-island="packages-results"][data-props]'
@@ -75,20 +136,14 @@ def parse_destination_config(
 
     for element in elements:
         props = json.loads(element["data-props"])
-        criteria = props.get("criteria") or {}
 
-        if str(criteria.get("destinationId")) != expected_id:
-            continue
-
-        matches.append(
-            DestinationConfig(
-                destination_id=str(criteria["destinationId"]),
-                destination_type=criteria["destinationType"],
-                destination_name=props.get("destinationName"),
-                mode=props["mode"],
-                list_name=criteria["listName"],
-            )
+        config = build_destination_config(
+            props,
+            expected_id,
         )
+
+        if config is not None:
+            matches.append(config)
 
     if len(matches) != 1:
         raise ValueError(

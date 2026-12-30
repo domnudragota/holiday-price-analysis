@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from holiday_scraper.sources.christian_tour import (
@@ -126,3 +128,47 @@ def test_parse_react_island_destination_config():
     assert config.destination_name == "Antalya"
     assert config.mode == "popular"
     assert config.list_name == "Packages popular hotels"
+
+
+def test_parse_embedded_destination_config():
+    envelope = {
+        "data": [{"hotel_id": 84946}],
+        "meta": {
+            "pagination": {
+                "page": 1,
+                "size": 50,
+                "total_pages": 10,
+                "total_results": 1110,
+            }
+        },
+    }
+
+    payload = {
+        "component": "Packages/StaticListing",
+        "url": "/sejur-oferte-vacante/grecia-gr/creta-1367",
+        "props": {
+            "results": {
+                "mode": "popular",
+                "criteria": {
+                    "destinationId": 1367,
+                    "destinationType": "region",
+                    "listName": "Packages popular hotels",
+                },
+                "destinationName": "Creta",
+                "initial": {
+                    "envelope": envelope,
+                },
+            }
+        },
+    }
+
+    html = f'<script type="application/json" data-page>{json.dumps(payload)}</script>'
+
+    config = parse_destination_config(
+        html,
+        expected_id="1367",
+    )
+
+    assert config.destination_id == "1367"
+    assert config.destination_name == "Creta"
+    assert config.initial_payload == envelope

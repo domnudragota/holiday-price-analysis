@@ -3,6 +3,7 @@ import pytest
 from holiday_scraper.sources.christian_tour import (
     parse_hotel_details,
 )
+from holiday_scraper.sources.christian_tour.hotels import HotelRedirect
 
 
 def test_hotel_amenities():
@@ -97,3 +98,12 @@ def test_hotel_policies():
 def test_invalid_hotel_response():
     with pytest.raises(ValueError):
         parse_hotel_details({})
+
+
+def test_parse_hotel_redirect():
+    redirect = "/sejur-oferte-vacante/turcia-tr/alanya-12345/example-hotel-54321"
+
+    with pytest.raises(HotelRedirect) as error:
+        parse_hotel_details({"redirect": redirect})
+
+    assert error.value.redirect == redirect

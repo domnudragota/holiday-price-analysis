@@ -146,3 +146,88 @@ def test_collection_permission_error(client, config, offer):
         collect_hotel_details(client, offer)
 
     assert client.get_json.call_count == 2
+
+
+def test_collect_embedded_offers(client, config):
+    config.initial_payload = make_page(
+        [1, 2, 3],
+        total_pages=10,
+    )
+
+    offers = collect_offers(
+        client,
+        config,
+        max_pages=1,
+        max_offers=2,
+    )
+
+    assert len(offers) == 2
+
+    client.get_json.assert_not_called()
+
+
+def test_embedded_pagination_not_supported(client, config):
+    config.initial_payload = make_page(
+        [1, 2, 3],
+        total_pages=10,
+    )
+
+    with pytest.raises(ValueError, match="supports one page"):
+        collect_offers(client, config, max_pages=2)
+
+    client.get_json.assert_not_called()
+
+
+def test_select_hotels_from_api(client, config):
+    client.get_json.return_value = make_page(
+        [1, 2, 3, 4, 5],
+        total_pages=1,
+    )
+
+    offers = collect_offers(
+        client,
+        config,
+        max_offers=2,
+        hotel_ids={"3", "5"},
+    )
+
+    assert [offer.source_hotel_id for offer in offers] == ["3", "5"]
+
+    client.get_json.assert_called_once()
+
+
+def test_select_hotels_from_embedded(client, config):
+    config.initial_payload = make_page(
+        [1, 2, 3, 4, 5],
+        total_pages=1,
+    )
+
+    offers = collect_offers(
+        client,
+        config,
+        max_offers=2,
+        hotel_ids={"2", "5"},
+    )
+
+    assert [offer.source_hotel_id for offer in offers] == ["2", "5"]
+
+    client.get_json.assert_not_called()
+
+
+def test_selected_hotel_on_later_page(client, config):
+    client.get_json.side_effect = [
+        make_page([1, 2], total_pages=2),
+        make_page([3, 4], total_pages=2),
+    ]
+
+    offers = collect_offers(
+        client,
+        config,
+        max_pages=2,
+        max_offers=1,
+        hotel_ids={"4"},
+    )
+
+    assert len(offers) == 1
+    assert offers[0].source_hotel_id == "4"
+    assert client.get_json.call_count == 2

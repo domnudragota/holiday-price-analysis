@@ -87,6 +87,7 @@ def run_collection(
     max_pages: int = 1,
     max_offers: int = 50,
     enrich: bool = True,
+    hotel_ids: set[str] | None = None,
 ) -> None:
     if max_pages < 1 or max_offers < 1:
         raise ValueError("Collection limits must be positive")
@@ -117,9 +118,20 @@ def run_collection(
             config,
             max_pages=max_pages,
             max_offers=remaining,
+            hotel_ids=hotel_ids,
         )
 
         offers.extend(destination_offers)
+
+    if hotel_ids is not None:
+        collected_ids = {offer.source_hotel_id for offer in offers}
+
+        missing_ids = hotel_ids - collected_ids
+
+        if missing_ids:
+            raise ValueError(
+                f"Selected hotels not found: {', '.join(sorted(missing_ids))}"
+            )
 
     if enrich:
         visited = set()

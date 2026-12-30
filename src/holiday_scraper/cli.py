@@ -107,6 +107,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path("data/raw/cache"),
     )
 
+    collect.add_argument(
+        "--hotel-id",
+        action="append",
+        help="Select a hotel ID; can be specified multiple times",
+    )
+
     return parser
 
 
@@ -132,6 +138,20 @@ def execute_collection(
 
     if not math.isfinite(args.delay) or args.delay < 0:
         parser.error("Delay must be finite and non-negative")
+
+    # Optional explicit hotel selection.
+    hotel_ids = set(args.hotel_id) if args.hotel_id else None
+
+    if hotel_ids is not None:
+        if (
+            not args.destination
+            or len(set(args.destination)) != 1
+            or max_destinations != 1
+        ):
+            parser.error("Hotel selection requires exactly one destination")
+
+        if len(hotel_ids) > args.max_offers:
+            parser.error("Selected hotels exceed the offer limit")
 
     # Restrict live collection to a bounded pilot.
     if args.live:
@@ -198,6 +218,7 @@ def execute_collection(
             max_pages=args.max_pages,
             max_offers=args.max_offers,
             enrich=args.enrich,
+            hotel_ids=hotel_ids,
         )
 
         manifest = {
@@ -207,6 +228,7 @@ def execute_collection(
             "destination_ids": [
                 destination.source_destination_id for destination in destinations
             ],
+            "hotel_ids": sorted(hotel_ids) if hotel_ids else None,
             "max_pages": args.max_pages,
             "max_offers": args.max_offers,
             "max_requests": args.max_requests,

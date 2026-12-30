@@ -39,12 +39,28 @@ def collect_offers(
     config: DestinationConfig,
     max_pages: int = 1,
     max_offers: int = 50,
+    hotel_ids: set[str] | None = None,
 ) -> list[HolidayOffer]:
-    if config.mode != "popular":
-        raise ValueError(f"Unsupported mode: {config.mode}")
-
     if max_pages < 1 or max_offers < 1:
         raise ValueError("Collection limits must be positive")
+
+    # Reuse offers already included in the destination page.
+    if config.initial_payload is not None:
+        if max_pages != 1:
+            raise ValueError("Embedded collection currently supports one page")
+
+        print("Using embedded offer results")
+
+        offers = parse_offers(config.initial_payload)
+
+        if hotel_ids is not None:
+            offers = [offer for offer in offers if offer.source_hotel_id in hotel_ids]
+
+        return offers[:max_offers]
+
+    # Existing API collection.
+    if config.mode != "popular":
+        raise ValueError(f"Unsupported mode: {config.mode}")
 
     offers = []
 
@@ -66,13 +82,21 @@ def collect_offers(
 
         page_offers = parse_offers(payload)
 
+        if not page_offers:
+            break
+
+        if hotel_ids is not None:
+            page_offers = [
+                offer for offer in page_offers if offer.source_hotel_id in hotel_ids
+            ]
+
         remaining = max_offers - len(offers)
         offers.extend(page_offers[:remaining])
 
         pagination = payload["meta"]["pagination"]
         total_pages = pagination["total_pages"]
 
-        if not page_offers or page >= total_pages or len(offers) >= max_offers:
+        if page >= total_pages or len(offers) >= max_offers:
             break
 
     return offers

@@ -1,7 +1,21 @@
 from holiday_scraper.models import AmenityGroup, HotelDetails
 
 
+class HotelRedirect(ValueError):
+    def __init__(self, redirect: str):
+        self.redirect = redirect
+        super().__init__(f"Hotel redirected to: {redirect}")
+
+
 def parse_hotel_details(payload: dict) -> HotelDetails:
+    if not isinstance(payload, dict):
+        raise ValueError("Invalid Christian Tour hotel response")
+
+    redirect = payload.get("redirect")
+
+    if set(payload) == {"redirect"} and isinstance(redirect, str) and redirect.strip():
+        raise HotelRedirect(redirect)
+
     hotel = payload.get("hotel")
 
     if not isinstance(hotel, dict) or hotel.get("id") is None:
