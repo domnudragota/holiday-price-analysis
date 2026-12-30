@@ -74,10 +74,18 @@ def build_parser() -> argparse.ArgumentParser:
 
     add_common_arguments(collect)
 
-    collect.add_argument(
+    live_modes = collect.add_mutually_exclusive_group()
+
+    live_modes.add_argument(
         "--live",
         action="store_true",
         help="Enable bounded live pilot collection",
+    )
+
+    live_modes.add_argument(
+        "--live-batch",
+        action="store_true",
+        help="Enable bounded live batch collection",
     )
 
     collect.add_argument(
@@ -97,6 +105,11 @@ def build_parser() -> argparse.ArgumentParser:
     collect.add_argument("--max-destinations", type=int)
     collect.add_argument("--max-pages", type=int, default=1)
     collect.add_argument("--max-offers", type=int, default=50)
+    collect.add_argument(
+        "--max-offers-per-destination",
+        type=int,
+        help="Maximum offers collected per destination",
+    )
     collect.add_argument("--max-requests", type=int, default=12)
     collect.add_argument("--delay", type=float, default=1.0)
     collect.add_argument("--enrich", action="store_true")
@@ -136,6 +149,10 @@ def execute_collection(
     ):
         parser.error("Collection limits must be positive")
 
+    if args.max_offers_per_destination is not None:
+        if args.max_offers_per_destination < 1:
+            parser.error("Per-destination offer limit must be positive")
+
     if not math.isfinite(args.delay) or args.delay < 0:
         parser.error("Delay must be finite and non-negative")
 
@@ -152,6 +169,12 @@ def execute_collection(
 
         if len(hotel_ids) > args.max_offers:
             parser.error("Selected hotels exceed the offer limit")
+
+        if (
+            args.max_offers_per_destination is not None
+            and len(hotel_ids) > args.max_offers_per_destination
+        ):
+            parser.error("Selected hotels exceed the per-destination limit")
 
     # Restrict live collection to a bounded pilot.
     if args.live:
@@ -174,6 +197,40 @@ def execute_collection(
         if args.delay < 2:
             parser.error("Live pilot requires a delay of at least 2 seconds")
 
+    # Restrict batch collection to a bounded collection plan.
+    if args.live_batch:
+        destination_ids = set(args.destination or [])
+
+        if not 1 <= len(destination_ids) <= 4:
+            parser.error("Live batch requires 1 to 4 explicit destinations")
+
+        if max_destinations != len(destination_ids):
+            parser.error(
+                "Live batch destination count must match selected destinations"
+            )
+
+        if args.max_pages != 1:
+            parser.error("Live batch allows exactly one page per destination")
+
+        if args.max_offers > 160:
+            parser.error("Live batch allows at most 160 offers")
+
+        if (
+            args.max_offers_per_destination is None
+            or args.max_offers_per_destination > 40
+        ):
+            parser.error("Live batch requires at most 40 offers per destination")
+
+        if args.max_requests > 8:
+            parser.error("Live batch allows at most 8 requests")
+
+        if args.delay < 3:
+            parser.error("Live batch requires a delay of at least 3 seconds")
+
+        if args.enrich or hotel_ids is not None:
+            parser.error("Live batch does not support hotel selection or enrichment")
+
+    # Load and filter destination catalog.
     with args.catalog.open(encoding="utf-8", newline="") as file:
         destinations = [Destination(**row) for row in csv.DictReader(file)]
 
@@ -196,17 +253,31 @@ def execute_collection(
         if missing_ids:
             parser.error(f"Destinations not found: {', '.join(sorted(missing_ids))}")
 
+    if args.live_batch and len(destinations) != max_destinations:
+        parser.error("Live batch destination selection is inconsistent")
+
     destinations = destinations[:max_destinations]
 
     if not destinations:
         parser.error("No destinations selected")
 
+    # Determine collection mode.
+    live = args.live or args.live_batch
+
+    if args.live_batch:
+        collection_mode = "live-batch"
+    elif args.live:
+        collection_mode = "live-pilot"
+    else:
+        collection_mode = "offline"
+
+    # Use one shared HTTP client and request budget.
     client = HttpClient(
         cache_dir=args.cache_dir,
-        offline=not args.live,
+        offline=not live,
         delay=args.delay,
         max_requests=args.max_requests,
-        allowed_origins=({"https://christiantour.ro"} if args.live else None),
+        allowed_origins=({"https://christiantour.ro"} if live else None),
     )
 
     try:
@@ -219,18 +290,21 @@ def execute_collection(
             max_offers=args.max_offers,
             enrich=args.enrich,
             hotel_ids=hotel_ids,
+            max_offers_per_destination=args.max_offers_per_destination,
         )
 
         manifest = {
             "source": args.source,
             "generated_at": datetime.now(UTC).isoformat(),
-            "live": args.live,
+            "live": live,
+            "collection_mode": collection_mode,
             "destination_ids": [
                 destination.source_destination_id for destination in destinations
             ],
             "hotel_ids": sorted(hotel_ids) if hotel_ids else None,
             "max_pages": args.max_pages,
             "max_offers": args.max_offers,
+            "max_offers_per_destination": args.max_offers_per_destination,
             "max_requests": args.max_requests,
             "delay": args.delay,
             "enrich": args.enrich,

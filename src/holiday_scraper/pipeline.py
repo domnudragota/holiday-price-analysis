@@ -88,12 +88,17 @@ def run_collection(
     max_offers: int = 50,
     enrich: bool = True,
     hotel_ids: set[str] | None = None,
+    max_offers_per_destination: int | None = None,
 ) -> None:
     if max_pages < 1 or max_offers < 1:
         raise ValueError("Collection limits must be positive")
 
     if not destinations:
         raise ValueError("No destinations selected")
+
+    if max_offers_per_destination is not None:
+        if max_offers_per_destination < 1:
+            raise ValueError("Per-destination offer limit must be positive")
 
     offers = []
     hotels = []
@@ -103,6 +108,14 @@ def run_collection(
 
         if remaining <= 0:
             break
+
+        destination_limit = remaining
+
+        if max_offers_per_destination is not None:
+            destination_limit = min(
+                remaining,
+                max_offers_per_destination,
+            )
 
         print(
             f"Collecting: {destination.country_slug} / {destination.destination_slug}"
@@ -117,7 +130,7 @@ def run_collection(
             client,
             config,
             max_pages=max_pages,
-            max_offers=remaining,
+            max_offers=destination_limit,
             hotel_ids=hotel_ids,
         )
 
